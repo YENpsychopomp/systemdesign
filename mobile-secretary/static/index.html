@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>移動秘書｜上傳會議錄音，摘要、待辦、行事曆一次搞定</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+<style>
+:root{
+  --bg:#f4f2ee; --panel:#fffdf9; --ink:#1e2430; --muted:#6b7280; --line:#e4e0d8;
+  --accent:#1f6f5c; --accent-2:#e9f3ef; --warn:#b45309; --warn-bg:#fffaf0; --err:#b91c1c; --err-bg:#fef2f2;
+  --radius:14px; --shadow:0 1px 2px rgba(30,36,48,.05),0 6px 24px rgba(30,36,48,.06);
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink)}
+a{color:var(--accent)}
+button{font:inherit;cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.5}
+.btn{border:1px solid var(--line);background:#fff;color:var(--ink);padding:6px 12px;border-radius:9px;font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none}
+.btn:hover:not(:disabled){border-color:#cfc9bd;background:#faf8f4}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover:not(:disabled){background:#195c4c}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn.ghost:hover:not(:disabled){background:#f0ede7;color:var(--ink)}
+.btn.danger{color:var(--err)}
+.btn.sm{padding:3px 8px;font-size:12px}
+input.input,textarea.input,select.input{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fff;color:var(--ink)}
+textarea.input{resize:vertical;line-height:1.7}
+.input:focus{outline:2px solid #b7dccf;border-color:var(--accent)}
+.hidden{display:none!important}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+
+/* auth */
+.auth{min-height:100vh;display:grid;place-items:center;padding:20px}
+.auth-card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:30px}
+.auth-card h1{margin:12px 0 4px;font-size:22px}
+.auth-card p.lead{margin:0 0 20px;color:var(--muted);font-size:14px}
+.auth-card form{display:flex;flex-direction:column;gap:12px}
+.auth-card label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.auth-err{background:var(--err-bg);color:var(--err);border-radius:9px;padding:8px 12px;font-size:13px}
+
+/* header */
+header{position:sticky;top:0;z-index:5;height:56px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.5px;color:var(--ink);text-decoration:none}
+.logo-mark{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;place-items:center;color:#fff;font-size:15px}
+nav.tabs-nav{display:flex;gap:4px;margin-left:12px}
+nav.tabs-nav a{padding:6px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:14px;position:relative}
+nav.tabs-nav a.on{background:var(--accent-2);color:var(--accent);font-weight:600}
+nav.tabs-nav a .dot{position:absolute;top:2px;right:2px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--err);color:#fff;font-size:10px;line-height:16px;text-align:center}
+.hdr-right{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:13px}
+.badge{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:#fff;white-space:nowrap}
+.badge.mock{color:var(--warn);border-color:#f3d9b5;background:var(--warn-bg)}
+
+main.page{padding:18px;max-width:1440px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card-hd{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.card-hd h2,.card-hd h3{margin:0;font-size:15px}
+.card-bd{padding:16px}
+h1.page-title{font-size:20px;margin:4px 0 14px}
+
+/* meetings page */
+.mt-grid{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:16px;align-items:start}
+.drop{border:2px dashed #d6d0c4;border-radius:12px;padding:26px 14px;text-align:center;background:#fdfbf7;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-2)}
+.drop .ico{font-size:30px}
+.drop b{display:block;margin:8px 0 4px}
+.drop .picked{margin-top:8px;color:var(--accent);font-weight:600;font-size:13px;word-break:break-all}
+.form{display:flex;flex-direction:column;gap:12px}
+.form label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}
+.form label span{font-weight:400;color:var(--muted);font-size:12px}
+.bar{height:8px;background:#ece8e0;border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .4s}
+.m-list{display:flex;flex-direction:column}
+.m-item{display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer;text-decoration:none;color:inherit}
+.m-item:last-child{border-bottom:0}
+.m-item:hover{background:#faf7f1}
+.m-item .t{font-weight:600}
+.m-item .meta{font-size:12px;color:var(--muted);margin-top:2px}
+.st{font-size:12px;border-radius:999px;padding:2px 9px;white-space:nowrap;background:#efebe4;color:var(--muted)}
+.st.COMPLETED,.st.SUCCESS,.st.done{background:var(--accent-2);color:var(--accent)}
+.st.FAILED{background:var(--err-bg);color:var(--err)}
+.st.RECOGNIZING,.st.SUMMARIZING,.st.WAITING,.st.SENDING,.st.PENDING,.st.doing{background:#fff4e0;color:var(--warn)}
+.empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:14px}
+
+/* meeting detail */
+.md-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.md-head .title-in{font-size:19px;font-weight:700;border:1px solid transparent;background:transparent;padding:4px 8px;border-radius:9px;min-width:240px;width:100%;color:var(--ink);font-family:inherit}
+.md-head .title-in:hover{border-color:var(--line)}
+.md-head .title-in:focus{border-color:var(--accent);background:#fff;outline:none}
+.pipeline{display:flex;margin:14px 0 6px}
+.pipeline .s{flex:1;text-align:center;font-size:12px;color:var(--muted);position:relative;padding-top:20px}
+.pipeline .s::before{content:"";position:absolute;top:3px;left:50%;transform:translateX(-50%);width:12px;height:12px;border-radius:50%;background:#ddd7cc;z-index:1}
+.pipeline .s::after{content:"";position:absolute;top:8px;left:-50%;width:100%;height:2px;background:#ddd7cc}
+.pipeline .s:first-child::after{display:none}
+.pipeline .s.done,.pipeline .s.on{color:var(--ink)}
+.pipeline .s.done::before,.pipeline .s.done::after,.pipeline .s.on::after{background:var(--accent)}
+.pipeline .s.on::before{background:#fff;border:3px solid var(--accent);width:14px;height:14px;top:2px}
+.pipeline .s.fail::before{background:var(--err)}
+.status-card{padding:14px 18px;margin-bottom:14px}
+.err-box{background:var(--err-bg);border:1px solid #f5c2c2;color:var(--err);border-radius:10px;padding:10px 14px;font-size:13px;word-break:break-word;margin-top:10px}
+.warn-box{background:var(--warn-bg);border:1px solid #f3d9b5;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;margin-top:10px}
+.deliv{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px}
+.deliv .d{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 4px 3px 10px}
+.deliv .d.FAILED{border-color:#f5c2c2;background:var(--err-bg);color:var(--err)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.two>.card{display:flex;flex-direction:column;min-height:0;height:calc(100vh - 250px);min-height:520px}
+.pane-bd{flex:1;min-height:0;overflow:auto}
+.seg{display:inline-flex;background:#efebe4;border-radius:9px;padding:3px}
+.seg button{border:0;background:transparent;padding:4px 12px;border-radius:7px;font-size:13px;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08);font-weight:600}
+textarea.tx{width:100%;height:100%;border:0;padding:16px 20px;font:inherit;font-size:15px;line-height:1.9;resize:none;background:transparent;color:var(--ink);display:block}
+textarea.tx:focus{outline:none;background:#fffefb}
+textarea.tx[readonly]{color:#4b5563;background:#faf9f6}
+.refine-bar{display:flex;align-items:center;gap:8px;padding:7px 16px;background:var(--accent-2);border-bottom:1px solid #cfe5dc;color:#1f4f43;font-size:13px;flex-wrap:wrap}
+.refine-bar.warn{background:var(--warn-bg);border-color:#f3d9b5;color:#92400e}
+.refine-bar span{flex:1;min-width:200px}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:rot .8s linear infinite;margin-right:6px;vertical-align:-1px}
+@keyframes rot{to{transform:rotate(360deg)}}
+.sug{border-bottom:1px solid var(--line);background:#fdfbf7;display:flex;flex-direction:column;max-height:38vh}
+.sug-hd{display:flex;align-items:center;gap:6px;padding:7px 14px;flex-wrap:wrap;border-bottom:1px dashed var(--line);font-size:13px}
+.sug-list{overflow:auto;padding:4px 8px 8px}
+.sug-row{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:8px;font-size:14px}
+.sug-row:hover{background:#f3efe7}
+.sug-row .chg{cursor:pointer;flex:1}
+.sug-row s{color:#b91c1c;text-decoration-color:#e8a1a1}
+.sug-row b{color:var(--accent)}
+.sug-row small{color:var(--muted);margin-left:6px}
+
+/* summary */
+.sum{padding:16px 20px;font-size:14px;line-height:1.8}
+.sum h4{margin:16px 0 6px;font-size:13px;color:var(--accent);letter-spacing:.5px}
+.sum h4:first-child{margin-top:0}
+.sum ul{margin:0;padding-left:20px}
+.sum .ov{font-size:15px}
+.sum-edit{display:flex;flex-direction:column;gap:12px;padding:16px 20px}
+.sum-edit label{font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:5px}
+.sum-edit label span{font-weight:400;color:var(--muted);font-size:12px}
+
+/* tasks */
+table.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font-size:12px;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);background:#faf8f3;white-space:nowrap;position:sticky;top:0;z-index:1}
+.tbl td{padding:8px 10px;border-bottom:1px solid #eee9e0;vertical-align:middle}
+.tbl tr:hover td{background:#fcfaf6}
+.tbl td.c{min-width:180px}
+.tbl .over{color:var(--err);font-weight:600}
+.tbl input.input,.tbl select.input{padding:4px 7px;font-size:13px;border-radius:7px}
+.tbl tr.done td.c{color:var(--muted);text-decoration:line-through}
+.sel-st{border:1px solid var(--line);border-radius:7px;padding:3px 6px;font-size:12px;background:#fff}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.chip-f{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font-size:12px;color:var(--ink)}
+.chip-f.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:6px}
+
+/* settings */
+.set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;align-items:start}
+.bind-ok{display:flex;align-items:center;gap:10px;background:var(--accent-2);border-radius:10px;padding:10px 12px;font-size:14px;flex-wrap:wrap}
+.steps{margin:6px 0 0;padding-left:20px;font-size:13px;color:#4b5563;line-height:1.9}
+code.k{background:#f3f0ea;padding:1px 6px;border-radius:5px;font-size:12px;word-break:break-all}
+
+/* chat */
+.chat{display:flex;flex-direction:column;height:100%}
+.msgs{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1;overflow:auto}
+.msg{max-width:92%;font-size:14px;line-height:1.75}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;padding:9px 14px;border-radius:14px 14px 4px 14px;white-space:pre-wrap;word-break:break-word}
+.msg.ai{align-self:flex-start;background:#fff;border:1px solid var(--line);padding:4px 16px 8px;border-radius:14px 14px 14px 4px;width:92%}
+.msg.ai.err{border-color:#f5c2c2;background:var(--err-bg);color:var(--err);padding:10px 14px}
+.md{overflow-x:auto}
+.md h1,.md h2,.md h3{font-size:15px;margin:14px 0 6px}
+.md p{margin:8px 0}
+.md ul,.md ol{padding-left:22px;margin:6px 0}
+.md table{border-collapse:collapse;margin:8px 0;font-size:13px;width:100%}
+.md th,.md td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.md th{background:#f6f3ee;white-space:nowrap}
+.md code{background:#f3f0ea;padding:1px 5px;border-radius:5px;font-size:13px}
+.md pre{background:#1f2430;color:#e6e6e6;border-radius:10px;padding:12px 14px;overflow-x:auto;position:relative;white-space:pre-wrap}
+.md pre code{background:none;padding:0;color:inherit}
+.md pre .cp{position:absolute;top:6px;right:6px;font-size:11px;background:#353c4c;color:#ddd;border:0;border-radius:6px;padding:3px 8px}
+.msg-act{display:flex;gap:4px;margin-top:2px}
+.cursor::after{content:"▍";animation:blink 1s steps(2) infinite;color:var(--accent)}
+@keyframes blink{50%{opacity:0}}
+.qa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:14px}
+.qa-card{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;font-size:13px;color:var(--ink);text-align:left}
+.qa-card:hover:not(:disabled){border-color:var(--accent);background:var(--accent-2)}
+.composer{border-top:1px solid var(--line);padding:10px 12px 12px;background:#fdfbf8}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:12px;white-space:nowrap;color:var(--ink)}
+.chip:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.input-row{display:flex;gap:8px;align-items:flex-end}
+.input-row textarea{flex:1;max-height:150px;min-height:42px;resize:none}
+
+/* modal & toast */
+.modal-bg{position:fixed;inset:0;background:rgba(20,24,32,.35);display:grid;place-items:center;z-index:20;padding:16px}
+.modal{background:var(--panel);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.2);width:min(720px,100%);max-height:90vh;display:flex;flex-direction:column}
+.modal .card-bd{overflow:auto}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;transition:.2s;pointer-events:none;z-index:30;max-width:90vw}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.err{background:var(--err)}
+
+@media (max-width:960px){
+  .mt-grid,.two{grid-template-columns:1fr}
+  .two>.card{height:auto;min-height:60vh}
+  .set-grid{grid-template-columns:1fr}
+  header{padding:0 12px;gap:8px}
+  .logo span.full{display:none}
+  nav.tabs-nav{margin-left:0}
+  nav.tabs-nav a{padding:6px 8px}
+  .hdr-right .uname,.hdr-right .badge.model{display:none}
+  main.page{padding:10px}
+  .tbl .hide-m{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- 登入／註冊（UC01） -->
+<div class="auth hidden" id="vAuth">
+  <div class="auth-card">
+    <div class="logo"><div class="logo-mark">秘</div>移動秘書</div>
+    <h1 id="authTitle">登入</h1>
+    <p class="lead">上傳一段會議錄音，摘要、待辦、行事曆一次搞定。</p>
+    <form id="authForm">
+      <label class="hidden" id="fName">名稱<input class="input" name="name" maxlength="40" placeholder="例：蔡逸誠"></label>
+      <label>電子郵件<input class="input" name="email" type="email" required autocomplete="email"></label>
+      <label>密碼<input class="input" name="password" type="password" required minlength="8" autocomplete="current-password" placeholder="至少 8 個字元"></label>
+      <div class="auth-err hidden" id="authErr"></div>
+      <button class="btn primary" style="justify-content:center;padding:10px" id="authBtn">登入</button>
+    </form>
+    <p class="small muted" style="margin:16px 0 0;text-align:center"><span id="authSwitchText">還沒有帳號？</span> <a href="#" id="authSwitch">註冊</a></p>
+  </div>
+</div>
+
+<!-- 主畫面 -->
+<div class="hidden" id="vApp">
+  <header>
+    <a class="logo" href="#/meetings"><div class="logo-mark">秘</div><span class="full">移動秘書</span></a>
+    <nav class="tabs-nav">
+      <a href="#/meetings" data-nav="meetings">會議</a>
+      <a href="#/tasks" data-nav="tasks">任務</a>
+      <a href="#/settings" data-nav="settings">設定<span class="dot hidden" id="failDot"></span></a>
+    </nav>
+    <div class="hdr-right">
+      <span class="badge mock hidden" id="bMock">模擬模式</span>
+      <span class="badge model" id="bModel"></span>
+      <span class="uname muted" id="uName"></span>
+      <button class="btn ghost" id="btnLogout">登出</button>
+    </div>
+  </header>
+  <main class="page" id="page"></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ======================= 共用 ======================= */
+const $=(s,root=document)=>root.querySelector(s), $$=(s,root=document)=>[...root.querySelectorAll(s)];
+const G={cfg:null, me:null, timers:[], page:null};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const STATUS={WAITING:"等待中",RECOGNIZING:"辨識中",SUMMARIZING:"摘要中",COMPLETED:"完成",FAILED:"失敗"};
+const TSTATUS={todo:"待辦",doing:"進行中",done:"已完成"};
+const DSTATUS={PENDING:"排隊中",SENDING:"傳送中",SUCCESS:"成功",FAILED:"失敗"};
+const KIND={line:"LINE",calendar:"行事曆"};
+function toast(t,err){ const el=$("#toast"); el.textContent=t; el.classList.toggle("err",!!err); el.classList.add("show"); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove("show"),err?4200:2000); }
+async function copyText(t){ try{ await navigator.clipboard.writeText(t); }catch{ const a=document.createElement("textarea"); a.value=t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); } toast("已複製"); }
+function download(name,text,type="text/plain"){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
+function md(text){ if(window.marked&&window.DOMPurify) return DOMPurify.sanitize(marked.parse(text,{breaks:true,gfm:true})); return "<p>"+esc(text).replace(/\n/g,"<br>")+"</p>"; }
+function today(){ const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10); }
+function fmtTime(ts){ const d=new Date(ts*1000); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; }
+function lsGet(k,d){ try{ return JSON.parse(localStorage.getItem(k))??d; }catch{ return d; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch{} }
+function every(fn,ms){ const id=setInterval(fn,ms); G.timers.push(id); return id; }
+function later(fn,ms){ const id=setTimeout(fn,ms); G.timers.push(id); return id; }
+function clearTimers(){ G.timers.forEach(id=>{clearInterval(id);clearTimeout(id);}); G.timers=[]; }
+
+async function api(path,{method="GET",body,form}={}){
+  const opt={method,headers:{}};
+  if(form){ opt.body=form; } else if(body!==undefined){ opt.headers["Content-Type"]="application/json"; opt.body=JSON.stringify(body); }
+  const r=await fetch(path,opt);
+  if(r.status===401 && !path.startsWith("/api/auth")){ showAuth(); throw new Error("請先登入"); }
+  let j=null; try{ j=await r.json(); }catch{}
+  if(!r.ok){ const d=j&&j.detail; throw new Error(typeof d==="string"?d:(d?JSON.stringify(d):`錯誤 ${r.status}`)); }
+  return j;
+}
+function modal(title,bodyHtml,{wide}={}){
+  const bg=document.createElement("div"); bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal"${wide?' style="width:min(900px,100%)"':""}><div class="card-hd"><h3>${esc(title)}</h3><button class="btn ghost" style="margin-left:auto" data-x>關閉</button></div><div class="card-bd">${bodyHtml}</div></div>`;
+  bg.onclick=e=>{ if(e.target===bg||e.target.hasAttribute("data-x")) bg.remove(); };
+  document.body.appendChild(bg); return bg;
+}
+function gcalLink(t){
+  const d=t.due_date.replace(/-/g,""); const nd=new Date(t.due_date+"T00:00:00"); nd.setDate(nd.getDate()+1);
+  const e=`${nd.getFullYear()}${String(nd.getMonth()+1).padStart(2,"0")}${String(nd.getDate()).padStart(2,"0")}`;
+  const q=new URLSearchParams({action:"TEMPLATE",text:t.content+(t.owner?`（${t.owner}）`:""),dates:`${d}/${e}`,details:"由「移動秘書」從會議錄音自動擷取"+(t.meeting_title?`\n來源會議：${t.meeting_title}`:"")});
+  return "https://calendar.google.com/calendar/render?"+q;
+}
+
+/* ======================= 登入（UC01） ======================= */
+let authMode="login";
+function showAuth(){ clearTimers(); $("#vApp").classList.add("hidden"); $("#vAuth").classList.remove("hidden"); }
+function setAuthMode(m){
+  authMode=m; const reg=m==="register";
+  $("#authTitle").textContent=reg?"註冊帳號":"登入"; $("#authBtn").textContent=reg?"註冊並登入":"登入";
+  $("#fName").classList.toggle("hidden",!reg); $("#authSwitchText").textContent=reg?"已經有帳號？":"還沒有帳號？";
+  $("#authSwitch").textContent=reg?"登入":"註冊"; $("#authErr").classList.add("hidden");
+  $("#authForm").password.autocomplete=reg?"new-password":"current-password";
+}
+$("#authSwitch").onclick=e=>{ e.preventDefault(); setAuthMode(authMode==="login"?"register":"login"); };
+$("#authForm").onsubmit=async e=>{
+  e.preventDefault(); const f=e.target;
+  try{
+    await api(`/api/auth/${authMode}`,{method:"POST",body:{email:f.email.value,password:f.password.value,name:f.name.value}});
+    f.password.value=""; await enterApp();
+  }catch(err){ $("#authErr").textContent=err.message; $("#authErr").classList.remove("hidden"); }
+};
+$("#btnLogout").onclick=async()=>{ await api("/api/auth/logout",{method:"POST"}).catch(()=>{}); G.me=null; setAuthMode("login"); showAuth(); };
+
+async function enterApp(){
+  G.me=await api("/api/me");
+  $("#vAuth").classList.add("hidden"); $("#vApp").classList.remove("hidden");
+  $("#uName").textContent=G.me.name; updateFailDot(G.me.failed_deliveries);
+  route();
+}
+function updateFailDot(n){ const d=$("#failDot"); d.textContent=n; d.classList.toggle("hidden",!n); d.title=n?`${n} 筆傳送失敗`:""; }
+setInterval(async()=>{ if(!G.me) return; try{ const me=await api("/api/me"); if(me.failed_deliveries>(G.me.failed_deliveries||0)) toast(`有傳送失敗（共 ${me.failed_deliveries} 筆），請到「設定 → 傳送紀錄」重新傳送`,true); G.me=me; updateFailDot(me.failed_deliveries); }catch{} },20000);
+
+/* ======================= 路由 ======================= */
+function route(){
+  if(!G.me) return;
+  clearTimers();
+  const h=location.hash.replace(/^#\/?/,"")||"meetings"; const [p,id]=h.split(/[/?]/);
+  $$("nav.tabs-nav a").forEach(a=>a.classList.toggle("on", a.dataset.nav===(p==="m"?"meetings":p)));
+  const el=$("#page"); el.innerHTML=""; G.page=p;
+  if(p==="m"&&id) return pageMeeting(el,id);
+  if(p==="tasks") return pageTasks(el);
+  if(p==="settings") return pageSettings(el);
+  return pageMeetings(el);
+}
+window.addEventListener("hashchange",route);
+
+/* ======================= 會議列表＋上傳（UC03、UC10） ======================= */
+function pageMeetings(el){
+  el.innerHTML=`
+  <div class="mt-grid">
+    <section class="card">
+      <div class="card-hd"><h2>上傳會議錄音</h2><span class="small muted">3 步驟拿到摘要</span></div>
+      <div class="card-bd form" id="upForm">
+        <div class="drop" id="drop"><div class="ico">🎙️</div><b>① 拖曳錄音檔到這裡，或點一下選擇</b>
+          <span class="small muted">${G.cfg.allowed_ext.map(x=>x.slice(1)).join("、")}，上限 ${G.cfg.max_upload_mb} MB</span>
+          <div class="picked hidden" id="picked"></div><input type="file" id="file" hidden accept="audio/*,video/mp4,.m4a,.mp3,.wav"></div>
+        <label>會議名稱 <span>選填，留空會由 AI 依內容命名</span><input class="input" id="upTitle" maxlength="60" placeholder="例：第 5 組期末專題週會"></label>
+        <label>會議日期 <span>用來換算「下禮拜三」這類期限</span><input class="input" type="date" id="upDate" value="${today()}"></label>
+        <label>專有名詞 <span>選填。人名、專案名、技術名詞，辨識與摘要會更準</span><textarea class="input" id="upHint" rows="2" placeholder="例：蔡逸誠、顏仕祁、林育伸、呂孟澤、施誠軒；ASR、Qwen、ERD"></textarea></label>
+        <button class="btn primary" id="btnUp" disabled style="justify-content:center;padding:10px">② 開始辨識與摘要</button>
+        <div class="hidden" id="upProg"><div class="small muted" id="upText">上傳中…</div><div class="bar" style="margin-top:6px"><i id="upBar"></i></div></div>
+        <div class="small muted">③ 處理完成後就能看到摘要與待辦任務，並一鍵送到 LINE、寫入行事曆。</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-hd"><h2>歷史會議</h2>
+        <div class="row" style="margin-left:auto">
+          <input class="input" id="q" placeholder="搜尋名稱或內容" style="width:180px">
+          <input class="input" type="date" id="dFrom" title="從"><span class="muted small">～</span><input class="input" type="date" id="dTo" title="到">
+        </div></div>
+      <div class="m-list" id="mList"><div class="empty">載入中…</div></div>
+    </section>
+  </div>`;
+  let file=null;
+  const drop=$("#drop"), fi=$("#file");
+  drop.onclick=()=>fi.click();
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
+  drop.ondragleave=()=>drop.classList.remove("over");
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");e.dataTransfer.files[0]&&pick(e.dataTransfer.files[0]);};
+  fi.onchange=()=>fi.files[0]&&pick(fi.files[0]);
+  function pick(f){
+    const ext="."+(f.name.split(".").pop()||"").toLowerCase();
+    if(!G.cfg.allowed_ext.includes(ext)) return toast(`不支援 ${ext} 格式`,true);
+    if(f.size>G.cfg.max_upload_mb*1048576) return toast(`檔案超過 ${G.cfg.max_upload_mb} MB`,true);
+    file=f; $("#picked").textContent=`✓ ${f.name}（${(f.size/1048576).toFixed(1)} MB）`; $("#picked").classList.remove("hidden"); $("#btnUp").disabled=false;
+  }
+  $("#btnUp").onclick=()=>{
+    if(!file) return;
+    const fd=new FormData(); fd.append("file",file); fd.append("title",$("#upTitle").value); fd.append("meeting_date",$("#upDate").value); fd.append("hint",$("#upHint").value);
+    $("#btnUp").disabled=true; $("#upProg").classList.remove("hidden");
+    const x=new XMLHttpRequest(); x.open("POST","/api/meetings");
+    x.upload.onprogress=e=>{ if(e.lengthComputable){ const p=e.loaded/e.total; $("#upText").textContent=`上傳中… ${Math.round(p*100)}%`; $("#upBar").style.width=p*100+"%"; } };
+    x.onload=()=>{ let j={}; try{j=JSON.parse(x.responseText);}catch{}
+      if(x.status===202){ toast("上傳完成，背景處理中"); location.hash=`#/m/${j.id}`; }
+      else { toast(j.detail||`上傳失敗（${x.status}）`,true); $("#btnUp").disabled=false; $("#upProg").classList.add("hidden"); } };
+    x.onerror=()=>{ toast("上傳中斷，請檢查網路後再試",true); $("#btnUp").disabled=false; };
+    x.send(fd);
+  };
+  const load=async()=>{
+    const qs=new URLSearchParams({q:$("#q").value,date_from:$("#dFrom").value,date_to:$("#dTo").value});
+    const list=await api("/api/meetings?"+qs).catch(e=>{toast(e.message,true);return [];});
+    if(G.page!=="meetings") return;
+    const box=$("#mList");
+    if(!list.length){ box.innerHTML=`<div class="empty">${$("#q").value||$("#dFrom").value||$("#dTo").value?"找不到符合的會議":"還沒有會議，從左邊上傳第一段錄音吧"}</div>`; return; }
+    box.innerHTML=list.map(m=>`<a class="m-item" href="#/m/${m.id}"><div class="grow"><div class="t">${esc(m.title)}</div>
+      <div class="meta">${esc(m.meeting_date)} · ${esc(m.filename)}${m.task_count?` · ${m.task_count} 項任務`:""}</div></div>
+      <span class="st ${m.status}">${STATUS[m.status]||m.status}${["RECOGNIZING","SUMMARIZING"].includes(m.status)?` ${Math.round(m.progress*100)}%`:""}</span></a>`).join("");
+    if(list.some(m=>["WAITING","RECOGNIZING","SUMMARIZING"].includes(m.status))) later(load,3000);
+  };
+  let qt; $("#q").oninput=()=>{clearTimeout(qt);qt=setTimeout(load,300);}; $("#dFrom").onchange=load; $("#dTo").onchange=load;
+  load();
+}
+
+/* ======================= 會議詳情（UC04～UC09） ======================= */
+async function pageMeeting(el,id){
+  el.innerHTML=`<div class="empty">載入中…</div>`;
+  let M; try{ M=await api(`/api/meetings/${id}`); }catch(e){ el.innerHTML=`<div class="empty">${esc(e.message)}<br><br><a href="#/meetings">回會議列表</a></div>`; return; }
+  const V={rtab:lsGet("ms.rtab","summary"), txView:"text", dirty:false, editSum:false, tasks:[], sugs:[], done:lsGet(`ms.done.${id}`,[]), chat:lsGet(`ms.chat.${id}`,[]), busy:false};
+  el.innerHTML=`
+  <div class="md-head">
+    <a href="#/meetings" class="btn ghost">← 會議列表</a>
+    <div class="grow" style="min-width:260px"><input class="title-in" id="mTitle" maxlength="60"></div>
+    <div class="row"><input class="input" type="date" id="mDate" title="會議日期">
+      <button class="btn" id="btnLine">送到 LINE</button>
+      <button class="btn" id="btnCal">寫入行事曆</button>
+      <button class="btn ghost danger" id="btnDel">刪除</button></div>
+  </div>
+  <section class="card status-card" id="stCard">
+    <div class="row"><b id="stLabel"></b><span class="small muted" id="stStage"></span><div class="grow"></div><div class="deliv" id="deliv"></div></div>
+    <div class="pipeline" id="pipe">${["WAITING","RECOGNIZING","SUMMARIZING","COMPLETED"].map(s=>`<div class="s" data-s="${s}">${STATUS[s]}</div>`).join("")}</div>
+    <div class="bar hidden" id="stBar"><i></i></div>
+    <div class="err-box hidden" id="stErr"></div>
+  </section>
+  <div class="two">
+    <section class="card" id="leftCard">
+      <div class="card-hd"><h3>逐字稿</h3>
+        <div class="row" style="margin-left:auto">
+          <div class="seg" id="txSeg"><button data-v="text" class="on">逐字稿</button><button data-v="raw">原始辨識</button></div>
+          <button class="btn primary hidden" id="btnSaveTx">儲存修改</button>
+          <button class="btn" id="btnCopyTx">複製</button><button class="btn" id="btnDlTx">下載</button></div></div>
+      <div class="refine-bar hidden" id="rBar"><span id="rMsg"></span><button class="btn sm hidden" id="btnSug"></button><button class="btn sm hidden" id="btnRefine"></button></div>
+      <div class="sug hidden" id="sugPanel"><div class="sug-hd"><b>AI 建議修改</b><span class="small muted grow">點文字可在逐字稿找到位置</span>
+        <button class="btn ghost sm" id="sugAll">全選</button><button class="btn ghost sm" id="sugNone">全不選</button><button class="btn ghost sm" id="sugSkip">略過所選</button>
+        <button class="btn primary sm" id="sugApply">套用所選</button><button class="btn ghost sm" id="sugClose">收起</button></div><div class="sug-list" id="sugList"></div></div>
+      <div class="pane-bd"><textarea class="tx" id="tx" spellcheck="false"></textarea></div>
+    </section>
+    <section class="card" id="rightCard">
+      <div class="card-hd"><div class="seg" id="rSeg"><button data-v="summary">摘要</button><button data-v="tasks">任務 <span id="tCount"></span></button><button data-v="chat">AI 助理</button></div>
+        <div class="row" style="margin-left:auto" id="rTools"></div></div>
+      <div class="pane-bd" id="rBody"></div>
+    </section>
+  </div>`;
+
+  /* ---- 標題與日期 ---- */
+  $("#mTitle").value=M.title; $("#mDate").value=M.meeting_date;
+  $("#mTitle").onchange=async()=>{ try{ await api(`/api/meetings/${id}`,{method:"PATCH",body:{title:$("#mTitle").value}}); toast("已更新名稱"); }catch(e){toast(e.message,true);} };
+  $("#mDate").onchange=async()=>{ try{ await api(`/api/meetings/${id}`,{method:"PATCH",body:{meeting_date:$("#mDate").value}}); toast("已更新日期"); }catch(e){toast(e.message,true);} };
+  $("#btnDel").onclick=async()=>{ if(!confirm("確定刪除這場會議？逐字稿、摘要、任務會一起刪除，無法復原。")) return;
+    try{ await api(`/api/meetings/${id}`,{method:"DELETE"}); try{localStorage.removeItem(`ms.chat.${id}`);localStorage.removeItem(`ms.done.${id}`);}catch{} toast("已刪除"); location.hash="#/meetings"; }catch(e){toast(e.message,true);} };
+
+  /* ---- 狀態 ---- */
+  function renderStatus(){
+    const order=["WAITING","RECOGNIZING","SUMMARIZING","COMPLETED"]; const failed=M.status==="FAILED";
+    let idx=order.indexOf(M.status); if(failed) idx=M.stage.includes("摘要")?2:1;
+    $$("#pipe .s").forEach((s,i)=>{ s.classList.toggle("done",i<idx||M.status==="COMPLETED"); s.classList.toggle("on",i===idx&&!failed&&M.status!=="COMPLETED"); s.classList.toggle("fail",failed&&i===idx); });
+    const active=["WAITING","RECOGNIZING","SUMMARIZING"].includes(M.status);
+    $("#stLabel").textContent=failed?"處理失敗":active?"處理中":"處理完成";
+    $("#stStage").textContent=active?`${M.stage}　已經過 ${Math.floor(M.elapsed/60)} 分 ${Math.round(M.elapsed%60)} 秒`:(M.status==="COMPLETED"?`共 ${Math.floor(M.elapsed/60)} 分 ${Math.round(M.elapsed%60)} 秒`:M.stage);
+    $("#stBar").classList.toggle("hidden",!active); $("#stBar i").style.width=Math.max(4,M.progress*100)+"%";
+    const eb=$("#stErr"); eb.classList.toggle("hidden",!failed);
+    if(failed) eb.innerHTML=`⚠ ${esc(M.error||"處理失敗")}<div class="row" style="margin-top:8px"><button class="btn primary sm" id="btnRe">重新處理</button><span class="small">已完成的部分不會重做</span></div>`;
+    if(failed) $("#btnRe").onclick=async()=>{ try{ await api(`/api/meetings/${id}/reprocess`,{method:"POST"}); toast("重新處理中"); await refresh(); }catch(e){toast(e.message,true);} };
+    $("#btnLine").disabled=$("#btnCal").disabled=M.status!=="COMPLETED";
+    renderDeliv();
+  }
+  function renderDeliv(){
+    const latest={}; for(const d of M.deliveries||[]) if(!latest[d.kind]) latest[d.kind]=d;
+    $("#deliv").innerHTML=Object.values(latest).map(d=>`<span class="d ${d.status}" title="${esc(d.error||d.detail||"")}">${KIND[d.kind]}：${DSTATUS[d.status]}${d.status==="FAILED"?`（已重試 ${d.attempts} 次）`:""}
+      ${d.status==="FAILED"?`<button class="btn sm" data-resend="${d.id}">重新傳送</button>`:`<span style="width:4px"></span>`}</span>`).join("");
+    $$("[data-resend]").forEach(b=>b.onclick=async()=>{ try{ await api(`/api/deliveries/${b.dataset.resend}/resend`,{method:"POST"}); toast("重新傳送中"); refresh(); }catch(e){toast(e.message,true);} });
+    const fails=Object.values(latest).filter(d=>d.status==="FAILED");
+    if(fails.length && !V.failToasted){ V.failToasted=true; toast(`${fails.map(d=>KIND[d.kind]).join("、")} 傳送失敗：${fails[0].error||""}`,true); }
+  }
+
+  /* ---- 逐字稿 ---- */
+  function renderTx(force){
+    const tx=$("#tx"), done=M.status==="COMPLETED";
+    if(V.dirty && V.txView==="text"){ if(force){ tx.value=V.draft; tx.readOnly=false; } return; }
+    tx.value=V.txView==="raw"?M.raw:M.transcript;
+    tx.readOnly=V.txView==="raw"||!done;
+    tx.placeholder=done?"":"辨識完成的段落會即時出現在這裡…";
+    if(!done && V.txView==="text") tx.scrollTop=tx.scrollHeight;
+  }
+  $$("#txSeg button").forEach(b=>b.onclick=()=>{ V.txView=b.dataset.v; $$("#txSeg button").forEach(x=>x.classList.toggle("on",x===b)); renderTx(true); });
+  $("#tx").oninput=()=>{ if(V.txView!=="text") return; V.dirty=true; V.draft=$("#tx").value; $("#btnSaveTx").classList.remove("hidden"); };
+  $("#btnSaveTx").onclick=async()=>{ try{ await api(`/api/meetings/${id}`,{method:"PATCH",body:{transcript:V.draft}}); M.transcript=V.draft; V.dirty=false; $("#btnSaveTx").classList.add("hidden"); toast("逐字稿已儲存"); renderRefine(); }catch(e){toast(e.message,true);} };
+  $("#btnCopyTx").onclick=()=>copyText($("#tx").value);
+  $("#btnDlTx").onclick=()=>download(`${M.title}_逐字稿.txt`,$("#tx").value);
+
+  /* ---- 錯字建議（選用） ---- */
+  const sugKey=c=>c.from+"\u0000"+c.to;
+  const visibleSugs=()=>(M.refine.corrections||[]).filter(c=>!V.done.includes(sugKey(c))&&(V.dirty?V.draft:M.transcript).includes(c.from));
+  function renderRefine(){
+    const R=M.refine, bar=$("#rBar"); if(M.status!=="COMPLETED"){ bar.classList.add("hidden"); return; }
+    const n=visibleSugs().length; bar.classList.remove("hidden","warn");
+    const sb=$("#btnSug"), rb=$("#btnRefine"); sb.classList.toggle("hidden",!n); sb.textContent=`查看建議（${n}）`; rb.classList.add("hidden");
+    let msg="";
+    if(R.status==="idle"){ msg="想讓逐字稿更準確？可以請 AI 挑出可能的錯字（在背景進行）"; rb.textContent="AI 檢查錯字"; rb.classList.remove("hidden"); }
+    else if(R.status==="running"){ msg=`<i class="spin"></i>AI 正在背景檢查錯字（${R.done}/${R.total}）${esc(R.note||"")}`; }
+    else { if(R.failed){ bar.classList.add("warn"); msg=`有 ${R.failed} 段檢查失敗（伺服器忙碌）。`; rb.textContent=`重試這 ${R.failed} 段`; rb.classList.remove("hidden"); }
+      msg+= n?`AI 找到 ${n} 處可能的錯字。`:(R.failed?"":"AI 檢查完成，沒有發現明顯錯字 ✓"); }
+    $("#rMsg").innerHTML=msg;
+    if(!$("#sugPanel").classList.contains("hidden")) renderSugList();
+  }
+  function renderSugList(){
+    const items=visibleSugs(), list=$("#sugList"); if(!items.length){ $("#sugPanel").classList.add("hidden"); return; }
+    list.innerHTML=items.map(c=>`<label class="sug-row"><input type="checkbox" checked data-key="${esc(sugKey(c))}"><span class="chg" data-from="${esc(c.from)}"><s>${esc(c.from)}</s> → <b>${esc(c.to)}</b><small>${esc(c.reason||"")}${c.count>1?` · ${c.count} 處`:""}</small></span></label>`).join("");
+    $$(".chg",list).forEach(s=>s.onclick=e=>{ e.preventDefault(); const tx=$("#tx"),i=tx.value.indexOf(s.dataset.from); if(i<0) return; tx.focus(); tx.setSelectionRange(i,i+s.dataset.from.length); tx.scrollTop=Math.max(0,tx.scrollHeight*(tx.value.slice(0,i).split("\n").length/tx.value.split("\n").length)-tx.clientHeight/3); });
+  }
+  const checked=()=>$$("#sugList input:checked").map(i=>i.dataset.key);
+  $("#btnSug").onclick=()=>{ $("#sugPanel").classList.remove("hidden"); renderSugList(); };
+  $("#sugClose").onclick=()=>$("#sugPanel").classList.add("hidden");
+  $("#sugAll").onclick=()=>$$("#sugList input").forEach(i=>i.checked=true);
+  $("#sugNone").onclick=()=>$$("#sugList input").forEach(i=>i.checked=false);
+  $("#sugSkip").onclick=()=>{ const ks=checked(); V.done.push(...ks); lsSet(`ms.done.${id}`,V.done); renderRefine(); };
+  $("#sugApply").onclick=async()=>{
+    const ks=checked(); if(!ks.length) return toast("沒有勾選任何項目");
+    let text=V.dirty?V.draft:M.transcript, n=0;
+    for(const c of visibleSugs()){ if(!ks.includes(sugKey(c))) continue; const p=text.split(c.from); n+=p.length-1; text=p.join(c.to); V.done.push(sugKey(c)); }
+    lsSet(`ms.done.${id}`,V.done);
+    try{ await api(`/api/meetings/${id}`,{method:"PATCH",body:{transcript:text}}); M.transcript=text; V.dirty=false; $("#btnSaveTx").classList.add("hidden"); V.txView="text"; $$("#txSeg button").forEach(x=>x.classList.toggle("on",x.dataset.v==="text")); renderTx(); renderRefine(); toast(`已套用 ${n} 處並儲存`); }catch(e){toast(e.message,true);}
+  };
+  $("#btnRefine").onclick=async()=>{ try{ await api(`/api/meetings/${id}/refine`,{method:"POST",body:{only_failed:!!M.refine.failed}}); await refresh(); }catch(e){toast(e.message,true);} };
+
+  /* ---- 右側分頁 ---- */
+  $$("#rSeg button").forEach(b=>b.onclick=()=>{ V.rtab=b.dataset.v; lsSet("ms.rtab",V.rtab); renderRight(); });
+  function renderRight(){
+    $$("#rSeg button").forEach(b=>b.classList.toggle("on",b.dataset.v===V.rtab));
+    $("#tCount").textContent=V.tasks.length?`(${V.tasks.length})`:"";
+    const body=$("#rBody"), tools=$("#rTools"); tools.innerHTML=""; body.style.overflow="";
+    if(M.status!=="COMPLETED" && V.rtab!=="chat"){
+      body.innerHTML=`<div class="empty">${M.status==="FAILED"?"處理失敗，按上方「重新處理」再試一次":`<i class="spin"></i>${esc(M.stage)}……<br><br><span class="small">完成後摘要與待辦任務會出現在這裡。<br>不用一直盯著，可以先去做別的事。</span>`}</div>`; return; }
+    if(V.rtab==="summary") return renderSummary(body,tools);
+    if(V.rtab==="tasks") return renderTasks(body,tools);
+    return renderChat(body,tools);
+  }
+
+  /* 摘要（UC06：檢視與編輯） */
+  function renderSummary(body,tools){
+    const S=M.summary||{};
+    if(!V.editSum){
+      tools.innerHTML=`${S.edited?'<span class="tag">已手動修改</span>':""}<button class="btn sm" id="sEdit">編輯</button><button class="btn sm" id="sCopy">複製</button>`;
+      const sec=(t,xs)=>xs&&xs.length?`<h4>${t}</h4><ul>${xs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+      body.innerHTML=`<div class="sum"><h4>會議摘要</h4><div class="ov">${esc(S.overview||"（無）")}</div>${sec("討論重點",S.key_points)}${sec("決議事項",S.decisions)}${sec("待確認問題",S.open_issues)}
+        <h4>待辦任務</h4>${V.tasks.length?`<ul>${V.tasks.map(t=>`<li>${esc(t.content)}${t.owner||t.due_date?`<span class="muted">（${esc([t.owner,t.due_date?t.due_date+" 前":""].filter(Boolean).join("、"))}）</span>`:""}</li>`).join("")}</ul>`:`<div class="muted">沒有擷取到任務</div>`}</div>`;
+      $("#sEdit").onclick=()=>{ V.editSum=true; renderRight(); };
+      $("#sCopy").onclick=()=>copyText($(".sum").innerText);
+    } else {
+      tools.innerHTML=`<button class="btn sm" id="sCancel">取消</button><button class="btn primary sm" id="sSave">儲存</button>`;
+      const ta=(k,label,hint,rows)=>`<label>${label}<span>${hint}</span><textarea class="input" rows="${rows}" data-k="${k}">${esc(k==="overview"?(S.overview||""):(S[k]||[]).join("\n"))}</textarea></label>`;
+      body.innerHTML=`<div class="sum-edit">${ta("overview","會議摘要","",3)}${ta("key_points","討論重點","一行一點",5)}${ta("decisions","決議事項","一行一點",3)}${ta("open_issues","待確認問題","一行一點",3)}<div class="small muted">任務請到「任務」分頁修改。</div></div>`;
+      $("#sCancel").onclick=()=>{ V.editSum=false; renderRight(); };
+      $("#sSave").onclick=async()=>{ const g=k=>$(`[data-k=${k}]`).value, L=k=>g(k).split("\n").map(s=>s.trim()).filter(Boolean);
+        try{ M.summary=await api(`/api/meetings/${id}/summary`,{method:"PUT",body:{overview:g("overview"),key_points:L("key_points"),decisions:L("decisions"),open_issues:L("open_issues")}}); V.editSum=false; renderRight(); toast("摘要已儲存"); }catch(e){toast(e.message,true);} };
+    }
+  }
+
+  /* 任務（UC07） */
+  async function loadTasks(){ V.tasks=await api(`/api/tasks?meeting_id=${id}&sort=due`).catch(()=>[]); }
+  function renderTasks(body,tools){
+    tools.innerHTML=`<button class="btn sm" id="tAdd">＋ 新增</button><button class="btn sm" id="tIcs">下載 .ics</button><button class="btn sm primary" id="tCal">寫入行事曆</button>`;
+    body.innerHTML=taskTable(V.tasks,{meeting:false});
+    bindTaskTable(body,V.tasks,async()=>{ await loadTasks(); renderRight(); });
+    $("#tAdd").onclick=()=>taskForm({meeting_id:id},async()=>{ await loadTasks(); renderRight(); });
+    $("#tIcs").onclick=()=>location.href=`/api/tasks/export.ics?meeting_id=${id}`;
+    $("#tCal").onclick=()=>calendarSend(selectedIds(body)||V.tasks.map(t=>t.id),id,refresh);
+  }
+
+  /* AI 助理 */
+  function renderChat(body,tools){
+    tools.innerHTML=`<button class="btn ghost sm" id="cExp">匯出</button><button class="btn ghost sm" id="cClr">清除</button>`;
+    body.innerHTML=`<div class="chat"><div class="msgs" id="msgs"></div><div class="composer"><div class="chips">${G.cfg.quick_actions.map((q,i)=>`<button class="chip" data-qa="${i}">${esc(q.label)}</button>`).join("")}</div>
+      <div class="input-row"><textarea class="input" id="ask" rows="1" placeholder="問 AI 任何關於這場會議的事（Enter 送出）"></textarea><button class="btn primary" id="send" style="height:42px">送出</button></div></div></div>`;
+    body.style.overflow="hidden";
+    const ok=M.status==="COMPLETED";
+    const paint=()=>{
+      const box=$("#msgs");
+      if(!V.chat.length){ box.innerHTML=`<div class="empty" style="padding:24px 10px">${ok?"摘要和任務已經整理好了。還想要什麼？點下方或直接輸入。":"處理完成後就可以開始問。"}</div>`; }
+      else box.innerHTML=V.chat.map((m,i)=>m.role==="user"?`<div class="msg user">${esc(m.label?`【${m.label}】`:m.content)}</div>`:
+        `<div class="msg ai ${m.error?"err":""}" data-i="${i}">${m.error?"⚠ "+esc(m.error):`<div class="md">${md(m.content)}</div><div class="msg-act"><button class="btn ghost sm" data-cp="${i}">複製</button></div>`}</div>`).join("");
+      $$("[data-cp]").forEach(b=>b.onclick=()=>copyText(V.chat[b.dataset.cp].content));
+      $$("#msgs pre").forEach(pre=>{ const b=document.createElement("button"); b.className="cp"; b.textContent="複製"; b.onclick=()=>copyText(pre.innerText.replace(/複製$/,"").trimEnd()); pre.appendChild(b); });
+      $$(".chip,#send").forEach(b=>b.disabled=!ok||V.busy); box.scrollTop=box.scrollHeight;
+    };
+    async function send(text,label){
+      text=(text||"").trim(); if(!text||V.busy||!ok) return; V.busy=true;
+      V.chat.push({role:"user",content:text,label}); const ai={role:"assistant",content:"",label}; V.chat.push(ai); paint();
+      const node=$("#msgs").lastElementChild; node.innerHTML=`<div class="md cursor"></div>`; const mdn=$(".md",node);
+      try{
+        const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({meeting_id:id,messages:V.chat.filter(m=>m!==ai&&!m.error).map(m=>({role:m.role,content:m.content}))})});
+        if(!r.ok){ const j=await r.json().catch(()=>({})); throw new Error(j.detail||`HTTP ${r.status}`); }
+        const rd=r.body.getReader(), dec=new TextDecoder(); let buf="", last=0;
+        while(true){ const {value,done}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i;
+          while((i=buf.indexOf("\n\n"))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+2); if(!line.startsWith("data:")) continue; const d=JSON.parse(line.slice(5)); if(d.error) throw new Error(d.error); if(d.delta) ai.content+=d.delta; }
+          if(Date.now()-last>60){ mdn.innerHTML=md(ai.content); $("#msgs").scrollTop=1e9; last=Date.now(); } }
+        if(!ai.content.trim()) throw new Error("模型沒有回傳內容");
+      }catch(e){ if(!ai.content.trim()) ai.error="AI 回覆失敗："+e.message; else ai.content+=`\n\n> ⚠ 回覆中斷：${e.message}`; }
+      V.busy=false; lsSet(`ms.chat.${id}`,V.chat); if(G.page==="m"&&$("#msgs")) paint();
+    }
+    $$(".chip").forEach(b=>b.onclick=()=>{ const q=G.cfg.quick_actions[b.dataset.qa]; send(q.prompt,q.label); });
+    $("#send").onclick=()=>{ const a=$("#ask"); const t=a.value; a.value=""; send(t); };
+    $("#ask").onkeydown=e=>{ if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); $("#send").click(); } };
+    $("#cClr").onclick=()=>{ if(V.chat.length&&confirm("清除對話？")){ V.chat=[]; lsSet(`ms.chat.${id}`,[]); paint(); } };
+    $("#cExp").onclick=()=>{ if(!V.chat.length) return toast("目前沒有對話"); download(`${M.title}_AI對話.md`,V.chat.filter(m=>!m.error).map(m=>m.role==="user"?`## 🙋 ${m.label||m.content}`:m.content).join("\n\n")); };
+    paint();
+  }
+
+  /* ---- LINE／行事曆按鈕（UC08、UC09） ---- */
+  $("#btnLine").onclick=async()=>{
+    try{ await api(`/api/meetings/${id}/send-line`,{method:"POST"}); toast("傳送到 LINE 中…"); V.failToasted=false; await refresh(); }
+    catch(e){ if(e.message.includes("綁定")){ if(confirm(e.message+"\n\n要現在前往設定嗎？")) location.hash="#/settings"; } else toast(e.message,true); }
+  };
+  $("#btnCal").onclick=()=>calendarSend(V.tasks.map(t=>t.id),id,refresh);
+
+  /* ---- 更新 ---- */
+  async function refresh(){
+    try{ M=await api(`/api/meetings/${id}`); }catch{ return; }
+    if(G.page!=="m") return;
+    if(M.status==="COMPLETED" && !V.tasksLoaded){ await loadTasks(); V.tasksLoaded=true; }
+    if(document.activeElement!==$("#mTitle")) $("#mTitle").value=M.title;
+    renderStatus(); renderTx(); renderRefine();
+    const active=["WAITING","RECOGNIZING","SUMMARIZING"].includes(M.status);
+    if(V.lastStatus!==M.status){ V.lastStatus=M.status; renderRight(); if(M.status==="COMPLETED"&&V.wasActive) toast("處理完成！摘要與任務已整理好"); }
+    V.wasActive=active;
+    const pending=(M.deliveries||[]).some(d=>["PENDING","SENDING"].includes(d.status));
+    if(active||pending||M.refine.status==="running") later(refresh,active?2000:2500);
+  }
+  if(M.status==="COMPLETED"){ await loadTasks(); V.tasksLoaded=true; }
+  V.lastStatus=M.status; V.wasActive=["WAITING","RECOGNIZING","SUMMARIZING"].includes(M.status);
+  renderStatus(); renderTx(); renderRefine(); renderRight();
+  if(V.wasActive||(M.deliveries||[]).some(d=>["PENDING","SENDING"].includes(d.status))||M.refine.status==="running") later(refresh,1500);
+}
+
+/* ======================= 任務表格（共用） ======================= */
+function dueCell(t){ if(!t.due_date) return `<span class="muted small">未指定</span>`; const over=t.due_date<today()&&t.status!=="done"; return `<span class="${over?"over":""}">${t.due_date}${over?"（逾期）":""}</span>`; }
+function taskTable(tasks,{meeting}){
+  if(!tasks.length) return `<div class="empty">沒有任務</div>`;
+  return `<table class="tbl"><thead><tr><th style="width:28px"><input type="checkbox" data-all></th><th>任務</th><th>負責人</th><th>期限</th><th>狀態</th>${meeting?'<th class="hide-m">會議</th>':""}<th></th></tr></thead><tbody>
+  ${tasks.map(t=>`<tr data-id="${t.id}" class="${t.status==="done"?"done":""}"><td><input type="checkbox" data-sel></td>
+    <td class="c">${esc(t.content)}${t.source==="manual"?'<span class="tag">手動</span>':""}${t.calendar_synced_at?'<span class="tag" title="已寫入行事曆">📅</span>':""}</td>
+    <td>${esc(t.owner)||'<span class="muted small">未指定</span>'}</td><td>${dueCell(t)}</td>
+    <td><select class="sel-st" data-st>${Object.entries(TSTATUS).map(([k,v])=>`<option value="${k}"${t.status===k?" selected":""}>${v}</option>`).join("")}</select></td>
+    ${meeting?`<td class="hide-m small">${t.meeting_id?`<a href="#/m/${t.meeting_id}">${esc(t.meeting_title||"會議")}</a>`:'<span class="muted">—</span>'}</td>`:""}
+    <td style="white-space:nowrap">${t.due_date?`<a class="btn ghost sm" target="_blank" rel="noopener" href="${gcalLink(t)}" title="用 Google 日曆範本手動加入">Google</a>`:""}<button class="btn ghost sm" data-ed>編輯</button><button class="btn ghost sm danger" data-del>刪除</button></td></tr>`).join("")}</tbody></table>`;
+}
+function selectedIds(root){ const ids=$$("[data-sel]:checked",root).map(c=>c.closest("tr").dataset.id); return ids.length?ids:null; }
+function bindTaskTable(root,tasks,reload){
+  const all=$("[data-all]",root); if(all) all.onchange=()=>$$("[data-sel]",root).forEach(c=>c.checked=all.checked);
+  $$("tr[data-id]",root).forEach(tr=>{
+    const t=tasks.find(x=>x.id===tr.dataset.id);
+    $("[data-st]",tr).onchange=async e=>{ try{ await api(`/api/tasks/${t.id}`,{method:"PATCH",body:{status:e.target.value}}); toast(`已改為「${TSTATUS[e.target.value]}」`); reload(); }catch(err){toast(err.message,true);} };
+    $("[data-ed]",tr).onclick=()=>taskForm(t,reload);
+    $("[data-del]",tr).onclick=async()=>{ if(!confirm(`刪除任務「${t.content}」？`)) return; try{ await api(`/api/tasks/${t.id}`,{method:"DELETE"}); toast("已刪除"); reload(); }catch(err){toast(err.message,true);} };
+  });
+}
+function taskForm(t,reload){
+  const isNew=!t.id;
+  const bg=modal(isNew?"新增任務":"修改任務",`<div class="form">
+    <label>任務內容<input class="input" id="fC" maxlength="300" value="${esc(t.content||"")}"></label>
+    <div class="row"><label class="grow">負責人<input class="input" id="fO" maxlength="40" value="${esc(t.owner||"")}"></label>
+    <label>期限<input class="input" type="date" id="fD" value="${esc(t.due_date||"")}"></label>
+    <label>狀態<select class="input" id="fS">${Object.entries(TSTATUS).map(([k,v])=>`<option value="${k}"${(t.status||"todo")===k?" selected":""}>${v}</option>`).join("")}</select></label></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary" id="fSave">${isNew?"新增":"儲存"}</button></div></div>`);
+  $("#fC",bg).focus();
+  $("#fSave",bg).onclick=async()=>{ const body={content:$("#fC",bg).value,owner:$("#fO",bg).value,due_date:$("#fD",bg).value,status:$("#fS",bg).value};
+    try{ if(isNew) await api("/api/tasks",{method:"POST",body:{...body,meeting_id:t.meeting_id||null}}); else await api(`/api/tasks/${t.id}`,{method:"PATCH",body});
+      bg.remove(); toast(isNew?"已新增任務":"已儲存"); reload(); }catch(e){toast(e.message,true);} };
+}
+async function calendarSend(ids,meetingId,after){
+  if(!ids||!ids.length) return toast("沒有任務可以寫入");
+  try{ await api("/api/tasks/calendar",{method:"POST",body:{task_ids:ids,meeting_id:meetingId||null}}); toast("寫入行事曆中…"); after&&after(); }
+  catch(e){ if(e.message.includes("綁定")){ if(confirm(e.message+"\n\n要現在前往設定嗎？")) location.hash="#/settings"; } else toast(e.message,true); }
+}
+
+/* ======================= 任務頁（UC07） ======================= */
+function pageTasks(el){
+  const F=lsGet("ms.tf",{status:"open",due:"",owner:"",q:"",sort:"due"});
+  el.innerHTML=`<section class="card"><div class="card-hd"><h2>任務管理</h2>
+    <div class="row" style="margin-left:auto"><button class="btn" id="tNew">＋ 新增任務</button><button class="btn" id="tAgent" title="未來延伸：把任務交給 Agent 執行">交給 Agent</button><button class="btn primary" id="tCal">寫入行事曆</button></div></div>
+    <div class="filters">
+      <span class="small muted">狀態</span>${[["open","未完成"],["","全部"],["todo","待辦"],["doing","進行中"],["done","已完成"]].map(([v,l])=>`<button class="chip-f" data-f="status" data-v="${v}">${l}</button>`).join("")}
+      <span class="small muted" style="margin-left:8px">期限</span>${[["","全部"],["week","7 天內"],["overdue","已逾期"],["none","未指定"]].map(([v,l])=>`<button class="chip-f" data-f="due" data-v="${v}">${l}</button>`).join("")}
+      <input class="input" id="fOwner" placeholder="負責人" style="width:110px;margin-left:8px"><input class="input" id="fQ" placeholder="關鍵字" style="width:130px">
+      <select class="input" id="fSort"><option value="due">依期限</option><option value="status">依狀態</option><option value="created">依建立時間</option></select>
+    </div><div id="tBody" style="overflow:auto"><div class="empty">載入中…</div></div></section>`;
+  const paintChips=()=>$$(".chip-f").forEach(b=>b.classList.toggle("on",F[b.dataset.f]===b.dataset.v));
+  $("#fOwner").value=F.owner; $("#fQ").value=F.q; $("#fSort").value=F.sort; paintChips();
+  let tasks=[];
+  const load=async()=>{ lsSet("ms.tf",F); const qs=new URLSearchParams(F); tasks=await api("/api/tasks?"+qs).catch(e=>{toast(e.message,true);return [];}); if(G.page!=="tasks") return;
+    $("#tBody").innerHTML=taskTable(tasks,{meeting:true}); bindTaskTable($("#tBody"),tasks,load); };
+  $$(".chip-f").forEach(b=>b.onclick=()=>{ F[b.dataset.f]=b.dataset.v; paintChips(); load(); });
+  let tt; const deb=()=>{clearTimeout(tt);tt=setTimeout(()=>{F.owner=$("#fOwner").value;F.q=$("#fQ").value;load();},300);};
+  $("#fOwner").oninput=deb; $("#fQ").oninput=deb; $("#fSort").onchange=()=>{F.sort=$("#fSort").value;load();};
+  $("#tNew").onclick=()=>taskForm({},load);
+  $("#tCal").onclick=()=>calendarSend(selectedIds($("#tBody"))||tasks.filter(t=>t.status!=="done").map(t=>t.id),null,()=>later(load,1500));
+  $("#tAgent").onclick=()=>{
+    const ids=selectedIds($("#tBody")); const list=(ids?tasks.filter(t=>ids.includes(t.id)):tasks.filter(t=>t.status!=="done"));
+    if(!list.length) return toast("沒有任務");
+    const prompt=`# 角色\n你是我的專案助理 Agent，請協助我完成下列從會議中擷取出的待辦任務。\n\n# 任務清單\n${list.map((t,i)=>`${i+1}. ${t.content}${t.owner?`（負責人：${t.owner}）`:""}${t.due_date?`（期限：${t.due_date}）`:""}${t.meeting_title?`（來源會議：${t.meeting_title}）`:""}`).join("\n")}\n\n# 請你這樣做\n1. 依期限與相依性排出執行順序。\n2. 每個任務拆成具體步驟，標出需要我提供的資料或決定。\n3. 能直接產出的內容（文件草稿、程式碼、訊息）請直接產出。\n4. 有風險或不確定的地方先列出來問我。\n\n# 輸出格式\n以 Markdown 輸出，每個任務一個小節。`;
+    const bg=modal("交給 Agent 的提示詞",`<p class="small muted" style="margin-top:0">企劃書「未來延伸」：把整理好的任務當成提示詞交給 Agent。複製後貼到 ChatGPT、Claude 等 AI 即可。</p><textarea class="input" style="width:100%;height:340px;font-size:13px">${esc(prompt)}</textarea><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" id="cpP">複製提示詞</button></div>`,{wide:true});
+    $("#cpP",bg).onclick=()=>copyText($("textarea",bg).value);
+  };
+  load();
+}
+
+/* ======================= 設定（UC02、FR-15） ======================= */
+async function pageSettings(el){
+  const params=new URLSearchParams(location.hash.split("?")[1]||"");
+  if(params.get("google")==="ok") toast("Google 日曆綁定成功"); if(params.get("google")==="failed") toast("Google 日曆綁定失敗，請再試一次",true);
+  el.innerHTML=`<h1 class="page-title">設定</h1><div class="set-grid">
+    <section class="card"><div class="card-hd"><h3>綁定 LINE</h3><span class="small muted">摘要會推播到這裡</span></div><div class="card-bd" id="sLine"></div></section>
+    <section class="card"><div class="card-hd"><h3>綁定行事曆</h3><span class="small muted">任務以期限寫成全天事件</span></div><div class="card-bd" id="sCal"></div></section>
+    <section class="card" style="grid-column:1/-1"><div class="card-hd"><h3>傳送紀錄</h3><span class="small muted">失敗會自動重試 3 次；仍失敗可在這裡重新傳送</span><button class="btn ghost sm" style="margin-left:auto" id="dRef">重新整理</button></div><div id="sDel" style="overflow:auto"></div></section>
+    <section class="card"><div class="card-hd"><h3>帳號</h3></div><div class="card-bd small"><div>名稱：${esc(G.me.name)}</div><div>電子郵件：${esc(G.me.email)}</div></div></section>
+    <section class="card"><div class="card-hd"><h3>系統狀態</h3></div><div class="card-bd small" id="sSys"></div></section></div>`;
+  const c=G.cfg;
+  $("#sSys").innerHTML=`<div>語音辨識：${esc(c.asr_model)}　摘要／對話：${esc(c.chat_model)}</div><div>iAI 金鑰：${c.has_key?"已設定":"<b style='color:var(--err)'>未設定</b>"}${c.mock?"（模擬模式）":""}　ffmpeg：${c.ffmpeg?"正常":"<b style='color:var(--err)'>缺少</b>"}</div><div>LINE 官方帳號：${c.line_configured?"已設定":"未設定"}　Google 日曆：${c.google_configured?"已設定":"未設定（使用 .ics）"}</div>`;
+  const B=await api("/api/bindings");
+
+  /* LINE */
+  const L=$("#sLine");
+  const paintLine=async()=>{
+    const b=(await api("/api/bindings")).line;
+    if(b){ L.innerHTML=`<div class="bind-ok">✅ 已綁定：<b>${esc(b.label||"LINE")}</b><code class="k">${esc(b.target==="broadcast"?"所有好友（broadcast）":b.target.slice(0,6)+"…"+b.target.slice(-4))}</code><div class="grow"></div><button class="btn sm" id="lTest">傳送測試訊息</button><button class="btn sm danger" id="lUn">解除綁定</button></div>`;
+      $("#lTest").onclick=async()=>{ try{ await api("/api/bindings/line/test",{method:"POST"}); toast("測試訊息已送出，請到 LINE 查看"); }catch(e){toast(e.message,true);} };
+      $("#lUn").onclick=async()=>{ if(!confirm("解除 LINE 綁定？")) return; await api("/api/bindings/line",{method:"DELETE"}); paintLine(); };
+      return; }
+    const srcs=await api("/api/line/sources").catch(()=>[]);
+    L.innerHTML=`${c.line_configured?"":`<div class="warn-box" style="margin:0 0 12px">系統管理者還沒設定 LINE 官方帳號（.env 的 LINE_CHANNEL_TOKEN），可以先綁定，但送出會失敗。</div>`}
+      <ol class="steps"><li>用 LINE 加入你們的 <b>LINE 官方帳號</b>好友，並把它拉進小組群組。</li><li>在群組裡輸入「<b>綁定</b>」，機器人會回覆這個群組的 ID（需設定 webhook）。<br><span class="muted">也可以到 LINE Developers 後台查看自己的 User ID。</span></li><li>把 ID 貼到下面。</li></ol>
+      ${srcs.length?`<div class="small" style="margin:10px 0 4px"><b>最近傳訊息給機器人的對象：</b></div>${srcs.map(s=>`<div class="row small" style="margin:4px 0"><span>${{group:"群組",room:"聊天室",user:"使用者"}[s.source_type]}</span><code class="k">${esc(s.source_id)}</code><span class="muted">${esc(s.last_text)}</span><button class="btn sm" data-use="${esc(s.source_id)}">使用</button></div>`).join("")}`:""}
+      <div class="form" style="margin-top:12px"><label>群組或使用者 ID<input class="input" id="lT" placeholder="C 開頭（群組）或 U 開頭（使用者），共 33 碼"></label><label>名稱 <span>方便辨識</span><input class="input" id="lL" placeholder="例：第 5 組群組"></label>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" id="lBind">綁定</button></div></div>`;
+    $$("[data-use]").forEach(b=>b.onclick=()=>$("#lT").value=b.dataset.use);
+    $("#lBind").onclick=async()=>{ try{ await api("/api/bindings/line",{method:"PUT",body:{target:$("#lT").value.trim(),label:$("#lL").value}}); toast("LINE 綁定成功"); paintLine(); }catch(e){toast(e.message,true);} };
+  };
+  paintLine();
+
+  /* 行事曆 */
+  const Cc=$("#sCal");
+  const paintCal=async()=>{
+    const bb=await api("/api/bindings"), b=bb.calendar;
+    const icsBox=`<div class="small" style="margin-top:12px"><b>.ics 訂閱網址</b>（Google 日曆 → 其他日曆 → 「透過網址新增」）<div class="row" style="margin-top:6px"><code class="k grow">${esc(bb.ics_url)}</code><button class="btn sm" id="cpIcs">複製</button><a class="btn sm" href="/api/tasks/export.ics">下載全部 .ics</a></div>
+      <div class="muted" style="margin-top:6px">${bb.ics_url.includes("localhost")||bb.ics_url.includes("127.0.0.1")?"⚠ 目前是本機網址，Google 連不到；部署到公開網址（或用 ngrok）並設定 APP_BASE_URL 後才能訂閱。現在可以先用「下載 .ics」匯入。":"訂閱後，之後寫入的任務會自動出現在你的行事曆（Google 約數小時同步一次）。"}</div></div>`;
+    if(b){ Cc.innerHTML=`<div class="bind-ok">✅ 已綁定：<b>${esc(b.label)}</b><div class="grow"></div><button class="btn sm danger" id="cUn">解除綁定</button></div>${b.provider==="ics"?icsBox:""}`;
+      $("#cUn").onclick=async()=>{ if(!confirm("解除行事曆綁定？")) return; await api("/api/bindings/calendar",{method:"DELETE"}); paintCal(); };
+    } else {
+      Cc.innerHTML=`${c.google_configured?`<a class="btn primary" href="/api/google/connect" style="justify-content:center;width:100%;padding:10px">連結 Google 日曆（直接寫入）</a><div class="small muted" style="text-align:center;margin:8px 0">或</div>`:""}
+        <button class="btn ${c.google_configured?"":"primary"}" id="cIcs" style="justify-content:center;width:100%;padding:10px">使用 .ics 行事曆（Google／Apple／Outlook 皆可）</button>
+        ${c.google_configured?"":`<div class="small muted" style="margin-top:8px">想直接寫進 Google 日曆：系統管理者需在 .env 設定 GOOGLE_CLIENT_ID／GOOGLE_CLIENT_SECRET（見 README）。</div>`}`;
+      $("#cIcs").onclick=async()=>{ await api("/api/bindings/calendar/ics",{method:"PUT"}); toast("已綁定 .ics 行事曆"); paintCal(); };
+    }
+    const cp=$("#cpIcs"); if(cp) cp.onclick=()=>copyText(bb.ics_url);
+  };
+  paintCal();
+
+  /* 傳送紀錄 */
+  const paintDel=async()=>{
+    const list=await api("/api/deliveries").catch(()=>[]); if(G.page!=="settings") return;
+    $("#sDel").innerHTML=list.length?`<table class="tbl"><thead><tr><th>時間</th><th>類型</th><th>會議</th><th>狀態</th><th>結果</th><th></th></tr></thead><tbody>${list.map(d=>`<tr><td class="small">${fmtTime(d.created_at)}</td><td>${KIND[d.kind]}</td><td class="small">${d.meeting_id?`<a href="#/m/${d.meeting_id}">${esc(d.meeting_title||"")}</a>`:"—"}</td>
+      <td><span class="st ${d.status}">${DSTATUS[d.status]}</span>${d.attempts?` <span class="small muted">嘗試 ${d.attempts} 次</span>`:""}</td><td class="small" style="max-width:420px">${esc(d.detail||"")}${d.error?`<div style="color:var(--err)">${esc(d.error)}</div>`:""}</td>
+      <td>${d.status==="FAILED"?`<button class="btn sm" data-rs="${d.id}">重新傳送</button>`:""}</td></tr>`).join("")}</tbody></table>`:`<div class="empty">還沒有傳送紀錄</div>`;
+    $$("[data-rs]").forEach(b=>b.onclick=async()=>{ try{ await api(`/api/deliveries/${b.dataset.rs}/resend`,{method:"POST"}); toast("重新傳送中"); later(paintDel,1500); }catch(e){toast(e.message,true);} });
+    if(list.some(d=>["PENDING","SENDING"].includes(d.status))) later(paintDel,2000);
+  };
+  $("#dRef").onclick=paintDel; paintDel();
+  api("/api/deliveries/seen",{method:"POST"}).then(()=>{ if(G.me){ G.me.failed_deliveries=0; updateFailDot(0);} }).catch(()=>{});
+}
+
+/* ======================= 啟動 ======================= */
+(async()=>{
+  try{ G.cfg=await (await fetch("/api/config")).json(); }catch{ document.body.innerHTML="<p style='padding:40px'>無法連線到後端，請確認伺服器有啟動。</p>"; return; }
+  $("#bMock").classList.toggle("hidden",!G.cfg.mock); $("#bModel").textContent=G.cfg.chat_model;
+  try{ await enterApp(); }catch{ setAuthMode("login"); showAuth(); }
+})();
+</script>
+</body>
+</html>

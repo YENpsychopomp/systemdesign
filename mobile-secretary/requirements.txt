@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27
+python-multipart>=0.0.9
+python-dotenv>=1.0
+imageio-ffmpeg>=0.5  # 內建 ffmpeg，Windows 不用另外安裝
+opencc-python-reimplemented>=0.1.7  # 簡體轉台灣繁體（純 Python，本機處理）
+# 開發用：pip install pytest 後執行 python -m pytest tests
