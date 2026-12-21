@@ -56,7 +56,7 @@ classDiagram
     }
 
     class LineBinding {
-        -String lineUserId
+        -String targetId
     }
 
     class CalendarBinding {
@@ -95,8 +95,10 @@ classDiagram
 
     class Summary {
         -String summaryId
+        -String overview
         -List~String~ keyPoints
         -List~String~ decisions
+        -List~String~ openIssues
         -DateTime generatedAt
         -DateTime editedAt
         +edit(keyPoints, decisions) void
@@ -174,7 +176,7 @@ classDiagram
 |---|---|---|---|
 | User | 使用者 | 系統帳號，密碼只保存雜湊值。 | FR-01、FR-02、NFR-03 |
 | ExternalBinding | 外部帳號綁定（抽象類別） | 保存外部服務的授權資訊，由 LineBinding 與 CalendarBinding 繼承。 | FR-03 |
-| LineBinding／CalendarBinding | LINE 綁定／行事曆綁定 | 各服務特有的欄位，例如 LINE 使用者 ID、行事曆 ID 與時區。 | FR-03 |
+| LineBinding／CalendarBinding | LINE 綁定／行事曆綁定 | 各服務特有的欄位，例如 LINE 的使用者或群組 ID、行事曆 ID 與時區。 | FR-03 |
 | Meeting | 會議 | 一次上傳產生一場會議，是音檔、逐字稿、摘要與任務的擁有者。 | FR-04～FR-06 |
 | AudioFile | 音檔 | 上傳的原始音檔與儲存位置。 | FR-04 |
 | Transcript | 逐字稿 | ASR 辨識結果。 | FR-05 |
@@ -221,7 +223,7 @@ classDiagram
     class TaskController {
         +listTasks(TaskFilter filter) List~Task~
         +updateTask(taskId, TaskForm form) Task
-        +addToCalendar(List~String~ taskIds) CalendarResult
+        +addToCalendar(List~String~ taskIds) DeliveryRecord
     }
 
     class AuthService {
@@ -242,8 +244,9 @@ classDiagram
     }
 
     class IntegrationService {
-        +sendSummaryToLine(userId, summaryId) DeliveryRecord
-        +addTasksToCalendar(userId, taskIds) CalendarResult
+        +sendSummaryToLine(User user, Meeting meeting) DeliveryRecord
+        +addTasksToCalendar(User user, List~String~ taskIds) DeliveryRecord
+        +resend(User user, String recordId) DeliveryRecord
     }
 
     class RetryExecutor {
@@ -254,27 +257,26 @@ classDiagram
 
     class SpeechRecognizer {
         <<interface>>
-        +transcribe(AudioFile audio) Transcript
+        +transcribe(Path audio, String prompt) String
     }
 
     class Summarizer {
         <<interface>>
-        +summarize(Transcript transcript) SummaryResult
+        +summarize(String transcript, Date meetingDate, String hint) SummaryResult
     }
 
     class LineGateway {
         <<interface>>
-        +createNote(LineBinding binding, String text) void
+        +sendText(String target, String text) void
     }
 
     class CalendarGateway {
         <<interface>>
-        +createEvent(CalendarBinding binding, String title, Date due) String
+        +createEvent(CalendarBinding binding, Task task) String
     }
 
     class IAIAsrAdapter {
-        -String apiKey
-        -String endpoint
+        -String model
     }
 
     class LlmAdapter {
@@ -284,14 +286,23 @@ classDiagram
 
     class LineAdapter {
         -String channelToken
+        -String apiBase
     }
 
-    class CalendarAdapter {
-        -String clientId
+    class GoogleCalendarAdapter {
+        -accessToken(CalendarBinding binding) String
+    }
+
+    class IcsCalendarAdapter {
+        +buildIcs(List~Task~ tasks) String
     }
 
     class SummaryResult {
-        +Summary summary
+        +String title
+        +String overview
+        +List~String~ keyPoints
+        +List~String~ decisions
+        +List~String~ openIssues
         +List~Task~ tasks
     }
 
@@ -299,6 +310,7 @@ classDiagram
         +List~String~ succeeded
         +List~String~ failed
         +List~String~ missingDueDate
+        +Map errors
     }
 
     AccountController --> AuthService
@@ -315,7 +327,8 @@ classDiagram
     SpeechRecognizer <|.. IAIAsrAdapter
     Summarizer <|.. LlmAdapter
     LineGateway <|.. LineAdapter
-    CalendarGateway <|.. CalendarAdapter
+    CalendarGateway <|.. GoogleCalendarAdapter
+    CalendarGateway <|.. IcsCalendarAdapter
     Summarizer ..> SummaryResult
     IntegrationService ..> CalendarResult
 ```
@@ -326,10 +339,13 @@ classDiagram
 | 服務 | AuthService | 密碼雜湊、發放登入憑證、取得目前登入的使用者。 |
 | 服務 | AudioStorageService | 儲存與刪除音檔。 |
 | 服務 | MeetingProcessingService | 背景執行「辨識 → 摘要」流程並更新會議狀態。 |
-| 服務 | IntegrationService | 傳送摘要至 LINE、將任務寫入行事曆，並記錄 DeliveryRecord。 |
+| 服務 | IntegrationService | 建立 DeliveryRecord 後立即回應，在背景傳送摘要至 LINE、將任務寫入行事曆；失敗時可重送（FR-15）。CalendarResult 是背景寫入時彙整的結果，記錄在 DeliveryRecord 中。 |
 | 服務 | RetryExecutor | 統一處理外部服務呼叫失敗時的重試，最多 3 次（NFR-07）。 |
 | 介面 | SpeechRecognizer、Summarizer、LineGateway、CalendarGateway | 外部服務的抽象介面，服務只依賴介面，之後更換 ASR 或 LLM 供應商時只需新增 Adapter（NFR-08）。 |
-| 轉接器 | IAIAsrAdapter、LlmAdapter、LineAdapter、CalendarAdapter | 實作介面，負責實際呼叫 iAI ASR、LLM、LINE、行事曆的 API。 |
+| 轉接器 | IAIAsrAdapter、LlmAdapter、LineAdapter | 實作介面，負責實際呼叫 iAI ASR、LLM、LINE Messaging API。 |
+| 轉接器 | GoogleCalendarAdapter、IcsCalendarAdapter | 行事曆有兩種實作：綁定 Google 帳號（OAuth）後直接寫入 Google 日曆；或寫入系統提供的 .ics 行事曆，供下載或訂閱。 |
+
+**與實作的對應：** 類別名稱與 `mobile-secretary/app/` 一致，控制器在 `main.py`，服務在 `services/`，介面在 `adapters/base.py`。程式採 Python 命名，例如 `sendText` 對應 `send_text`。
 
 ---
 
@@ -569,39 +585,49 @@ sequenceDiagram
     participant SC as SummaryController
     participant IS as IntegrationService
     participant DB as 資料庫
-    participant LINE as LINE 服務
+    participant LINE as LINE Messaging API
 
-    U->>UI: 在摘要頁點選「傳送至 LINE」
-    UI->>SC: POST /meetings/{id}/summary/line
-    SC->>IS: sendSummaryToLine(userId, summaryId)
+    U->>UI: 在摘要頁點選「送到 LINE」
+    UI->>SC: POST /meetings/{id}/send-line
+    SC->>IS: sendSummaryToLine(user, meeting)
     IS->>DB: 查詢使用者的 LineBinding
     DB-->>IS: binding（可能不存在）
 
-    alt 尚未綁定或授權已失效
+    alt 尚未綁定
         IS-->>SC: NotBound
         SC-->>UI: 409 尚未綁定 LINE
         UI-->>U: 提示並導向綁定頁面（UC02）
     else 已綁定
-        IS->>DB: 查詢 Summary
-        DB-->>IS: summary
-        IS->>IS: summary.toLineMessage()
-        loop RetryExecutor：失敗時重試，最多 3 次
-            IS->>LINE: createNote(binding, 摘要內容)
-            LINE-->>IS: 成功或錯誤
+        IS->>DB: 新增 DeliveryRecord（LINE、PENDING）
+        IS-)IS: 背景傳送（非同步）
+        IS-->>SC: DeliveryRecord（PENDING）
+        SC-->>UI: 202 Accepted
+        UI-->>U: 顯示「傳送中」
+
+        par 背景傳送
+            IS->>DB: 狀態改為 SENDING
+            IS->>IS: summary.toLineMessage()
+            loop RetryExecutor：失敗時重試，最多 3 次
+                IS->>LINE: sendText(targetId, 摘要內容)
+                LINE-->>IS: 成功或錯誤
+            end
+            IS->>DB: 更新 DeliveryRecord（SUCCESS／FAILED、重試次數）
+        and 前端查詢結果
+            loop 直到 SUCCESS 或 FAILED
+                UI->>SC: GET /deliveries
+                SC-->>UI: DeliveryRecord 狀態
+            end
         end
-        IS->>DB: 新增 DeliveryRecord（LINE、結果、重試次數）
 
         alt 傳送成功
-            IS-->>SC: DeliveryRecord（success）
-            SC-->>UI: 200
-            UI-->>U: 顯示「已傳送」與傳送時間
+            UI-->>U: 顯示「LINE：成功」與傳送時間
         else 重試 3 次仍失敗
-            IS-->>SC: DeliveryRecord（failed）
-            SC-->>UI: 502（錯誤原因）
             UI-->>U: 顯示失敗通知與「重新傳送」按鈕
         end
     end
 ```
+
+> **與作業 3 的差異（FR-13）：** LINE Notify 已於 2025/3/31 停止服務，LINE Messaging API 也沒有建立「記事本」的 API，因此實作改為由 LINE 官方帳號把摘要**推播到使用者或群組**。需要保存時，可在 LINE 裡把這則訊息存到記事本。
 
 #### 2.3.2 活動圖
 
@@ -614,7 +640,7 @@ flowchart TD
     U2 --> A1
     B1 -->|是| B3["組合要傳送的摘要內容"]
     B3 --> B4["呼叫 LINE 服務"]
-    B4 --> X1["LINE 建立記事"]
+    B4 --> X1["LINE 推播訊息<br/>到使用者或群組"]
     X1 --> C1{"傳送成功？"}
     C1 -->|否| C2{"已重試 3 次？"}
     C2 -->|否| B4
@@ -643,7 +669,10 @@ flowchart TD
 
 #### 2.4.1 循序圖
 
-系統逐筆處理勾選的任務：沒有期限的任務不建立事件；已寫入過的任務直接略過，避免重複建立（對應 UC09 例外流程 4a）。
+寫入請求先回 202，系統在背景逐筆處理勾選的任務：
+- 沒有期限的任務不寫入，列在結果中提醒使用者補上。
+- 已寫入過的任務，Google 日曆會更新原本的事件，不會重複建立（對應 UC09 例外流程 4a）。
+- 只要有任務失敗，整筆傳送紀錄就標為失敗；按「重新傳送」只會重做失敗的任務。
 
 ```mermaid
 sequenceDiagram
@@ -653,44 +682,65 @@ sequenceDiagram
     participant TC as TaskController
     participant IS as IntegrationService
     participant DB as 資料庫
-    participant CAL as 行事曆服務
+    participant CAL as CalendarGateway（Google／.ics）
 
-    U->>UI: 勾選任務，點選「加入行事曆」
+    U->>UI: 勾選任務，點選「寫入行事曆」
     UI->>TC: POST /tasks/calendar（taskIds）
-    TC->>IS: addTasksToCalendar(userId, taskIds)
-    IS->>DB: 查詢使用者的 CalendarBinding
-    DB-->>IS: binding（可能不存在）
+    TC->>IS: addTasksToCalendar(user, taskIds)
+    IS->>DB: 查詢 CalendarBinding 與選取的 Task（限本人）
+    DB-->>IS: binding、tasks
 
-    alt 尚未綁定或授權已失效
+    alt 尚未綁定
         IS-->>TC: NotBound
         TC-->>UI: 409 尚未綁定行事曆
         UI-->>U: 提示並導向綁定頁面（UC02）
-    else 已綁定
-        IS->>DB: 查詢選取的 Task
-        DB-->>IS: tasks
-        loop 每一項任務
-            alt 沒有期限（!task.hasDueDate()）
-                IS->>IS: 加入 missingDueDate 清單
-            else 已寫入過（task.isInCalendar()）
-                IS->>IS: 略過，避免重複建立
-            else 可建立事件
-                loop RetryExecutor：失敗時重試，最多 3 次
-                    IS->>CAL: createEvent(binding, 任務內容, dueDate)
-                    CAL-->>IS: eventId 或錯誤
-                end
-                alt 建立成功
-                    IS->>DB: 更新 Task.calendarEventId，新增 DeliveryRecord
-                else 重試 3 次仍失敗
-                    IS->>DB: 新增 DeliveryRecord（failed）
-                    IS->>IS: 加入 failed 清單
+    else 沒有選任務，或任務不屬於本人
+        IS-->>TC: InvalidTasks
+        TC-->>UI: 400／404
+        UI-->>U: 顯示錯誤訊息
+    else 檢查通過
+        IS->>DB: 新增 DeliveryRecord（CALENDAR、PENDING）
+        IS-)IS: 背景寫入（非同步）
+        IS-->>TC: DeliveryRecord（PENDING）
+        TC-->>UI: 202 Accepted
+        UI-->>U: 顯示「寫入中」
+
+        par 背景寫入
+            IS->>DB: 狀態改為 SENDING
+            loop 每一項任務
+                alt 沒有期限（!task.hasDueDate()）
+                    IS->>IS: 加入 missingDueDate，不寫入
+                else 有期限
+                    loop RetryExecutor：失敗時重試，最多 3 次
+                        IS->>CAL: createEvent(binding, task)
+                        Note right of CAL: 已有事件 ID 就更新原事件，<br/>不會重複建立
+                        CAL-->>IS: eventId 或錯誤
+                    end
+                    alt 寫入成功
+                        IS->>DB: 更新 Task.calendarEventId
+                    else 重試 3 次仍失敗
+                        IS->>IS: 加入 failed 清單
+                    end
                 end
             end
+            IS->>DB: 更新 DeliveryRecord（有失敗則 FAILED，否則 SUCCESS，並記錄結果）
+        and 前端查詢結果
+            loop 直到 SUCCESS 或 FAILED
+                UI->>TC: GET /deliveries
+                TC-->>UI: DeliveryRecord 狀態
+            end
         end
-        IS-->>TC: CalendarResult（成功、失敗、缺期限）
-        TC-->>UI: 200 CalendarResult
-        UI-->>U: 顯示結果：成功任務標記「已加入行事曆」
-        opt 有失敗或缺期限的任務
-            UI-->>U: 提示補上期限，失敗任務顯示「重新加入」按鈕
+
+        UI-->>U: 顯示結果，例如「2 項已寫入；2 項沒有期限、未寫入」
+        opt 有沒有期限的任務
+            UI-->>U: 提示先補上期限，再重新寫入
+        end
+        opt 有失敗的任務
+            U->>UI: 點選「重新傳送」
+            UI->>TC: POST /deliveries/{id}/resend
+            TC->>IS: resend(user, recordId)
+            IS-)IS: 背景只重做失敗的任務
+            TC-->>UI: 202 Accepted
         end
     end
 ```
@@ -700,38 +750,45 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     S(("開始")) --> A1["在任務清單勾選<br/>一或多項任務"]
-    A1 --> A2["點選「加入行事曆」"]
-    A2 --> B1{"已綁定行事曆<br/>且授權有效？"}
+    A1 --> A2["點選「寫入行事曆」"]
+    A2 --> B1{"已綁定行事曆？"}
     B1 -->|否| B2["提示尚未綁定<br/>導向綁定頁面"]
     B2 --> U2[["執行 UC02<br/>綁定行事曆"]]
     U2 --> A2
-    B1 -->|是| B3["取出下一項任務"]
+    B1 -->|是| B0{"有選任務<br/>且都屬於本人？"}
+    B0 -->|否| B0E["顯示錯誤訊息"]
+    B0E --> E((("結束")))
+    B0 -->|是| B14["建立傳送紀錄（PENDING）<br/>回應「寫入中」"]
+    B14 --> B3["背景處理：<br/>取出下一項任務"]
 
     B3 --> B4{"任務有期限？"}
-    B4 -->|否| B5["列入「需補期限」清單"]
-    B4 -->|是| B6{"已加入過行事曆？"}
-    B6 -->|是| B7["略過，避免重複建立"]
-    B6 -->|否| B8["呼叫行事曆服務"]
-    B8 --> X1["行事曆服務建立事件<br/>（標題：任務內容，時間：期限）"]
-    X1 --> C1{"建立成功？"}
+    B4 -->|否| B5["列入「沒有期限」清單<br/>不寫入"]
+    B4 -->|是| B8["呼叫行事曆服務<br/>有事件 ID 則更新，否則新建"]
+    B8 --> X1["行事曆服務寫入全天事件<br/>（標題：任務內容，日期：期限）"]
+    X1 --> C1{"寫入成功？"}
     C1 -->|否| C2{"已重試 3 次？"}
     C2 -->|否| B8
     C2 -->|是| B9["列入「失敗」清單"]
-    C1 -->|是| B10["記錄事件 ID<br/>標記「已加入行事曆」"]
+    C1 -->|是| B10["記錄事件 ID"]
 
     B5 --> B11{"還有未處理的任務？"}
-    B7 --> B11
     B9 --> B11
     B10 --> B11
     B11 -->|是| B3
-    B11 -->|否| B12["顯示處理結果"]
+    B11 -->|否| B15{"有失敗的任務？"}
+    B15 -->|否| B16["傳送紀錄：成功"]
+    B15 -->|是| B17["傳送紀錄：失敗"]
+    B16 --> B12["顯示結果<br/>（已寫入／沒有期限／失敗項數）"]
+    B17 --> B12
 
-    B12 --> B13{"有缺期限或<br/>失敗的任務？"}
-    B13 -->|否| E((("結束")))
-    B13 -->|是| A3{"是否補上期限<br/>或重新加入？"}
-    A3 -->|否| E
-    A3 -->|是| A4["補上期限後<br/>重新勾選任務"]
+    B12 --> B13{"有沒有期限或<br/>失敗的任務？"}
+    B13 -->|否| E
+    B13 -->|是| A3{"要怎麼處理？"}
+    A3 -->|不處理| E
+    A3 -->|補上期限| A4["補上期限後<br/>重新勾選任務"]
     A4 --> A2
+    A3 -->|重新傳送| B18["只重做失敗的任務"]
+    B18 --> B3
 
     classDef user fill:#e3f4e1,stroke:#3d8b37,color:#000
     classDef sys fill:#dbe7f5,stroke:#4a78b5,color:#000
@@ -739,7 +796,7 @@ flowchart TD
     classDef subuc fill:#fff,stroke:#4a78b5,stroke-width:2px,color:#000
     classDef term fill:#333,stroke:#333,color:#fff
     class A1,A2,A3,A4 user
-    class B1,B2,B3,B4,B5,B6,B7,B8,B9,B10,B11,B12,B13,C1,C2 sys
+    class B0,B0E,B1,B2,B3,B4,B5,B8,B9,B10,B11,B12,B13,B14,B15,B16,B17,B18,C1,C2 sys
     class X1 ext
     class U2 subuc
     class S,E term

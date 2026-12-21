@@ -1,0 +1,17 @@
+# 金鑰與本機設定
+.env
+!.env.example
+
+# 資料庫、上傳的音檔
+mobile-secretary/data/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 系統檔
+.DS_Store
+Thumbs.db
